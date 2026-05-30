@@ -1,0 +1,650 @@
+repeat task.wait() until game:IsLoaded()
+-- ============================================================
+--  HUMBLE-DUELS  |  INSTANT RESET
+--  Cherry Blossom Edition - ICE HUB STYLE + REVOLVING LIGHT + CUSTOM KEYBIND
+--  Credits: sorenvyx
+--  Features: Purple revolving light on toggle | Adjustable keybind | ICE HUB toggle
+-- ============================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+
+-- ============================================================
+--  CHERRY BLOSSOM THEME
+-- ============================================================
+local THEME = {
+    Background = Color3.fromRGB(25, 15, 30),
+    Primary = Color3.fromRGB(255, 105, 180),
+    Secondary = Color3.fromRGB(255, 182, 193),
+    Accent = Color3.fromRGB(255, 20, 147),
+    Text = Color3.fromRGB(255, 240, 245),
+    SubText = Color3.fromRGB(200, 160, 180),
+    Dark = Color3.fromRGB(18, 10, 22),
+    Panel = Color3.fromRGB(35, 20, 40),
+    Success = Color3.fromRGB(255, 105, 180),
+    Glow = Color3.fromRGB(255, 20, 147),
+    BabyPink = Color3.fromRGB(255, 182, 193),
+    PurpleLight = Color3.fromRGB(147, 51, 255),
+}
+
+-- ============================================================
+--  CONFIGURATION
+-- ============================================================
+local CONFIG = {
+    ResetPosition = CFrame.new(9999999, 9999999, 9999999),
+    ResetVelocity = Vector3.new(0, 0, 0),
+    CurrentKeybind = Enum.KeyCode.G,
+}
+
+-- ============================================================
+--  STATE
+-- ============================================================
+local State = {
+    isResetting = false,
+    guiOpen = true,
+    isSettingKeybind = false,
+}
+
+-- ============================================================
+--  UTILITY FUNCTIONS
+-- ============================================================
+local function safeCall(fn, ...)
+    local success, result = pcall(fn, ...)
+    return success, result
+end
+
+local function getCharacter()
+    return LP.Character
+end
+
+local function getHumanoid()
+    local char = getCharacter()
+    return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function getHRP()
+    local char = getCharacter()
+    return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso"))
+end
+
+local function keyCodeToString(keyCode)
+    local name = tostring(keyCode)
+    return name:gsub("Enum.KeyCode.", "")
+end
+
+-- ============================================================
+--  INSTANT RESET ENGINE - BUG FIXED VERSION
+-- ============================================================
+local function doInstantReset()
+    if State.isResetting then return end
+    State.isResetting = true
+
+    local char = getCharacter()
+    if not char then 
+        State.isResetting = false
+        return 
+    end
+
+    local hrp = getHRP()
+    local hum = getHumanoid()
+    if not hrp or not hum then
+        State.isResetting = false
+        return
+    end
+
+    local cam = workspace.CurrentCamera
+
+    -- Step 1: Kill velocity FIRST (prevents flinging)
+    hrp.AssemblyLinearVelocity = CONFIG.ResetVelocity
+    hrp.AssemblyAngularVelocity = CONFIG.ResetVelocity
+    hrp.Velocity = CONFIG.ResetVelocity
+
+    -- Step 2: Anchor the part temporarily to prevent physics issues
+    local originalAnchored = hrp.Anchored
+    safeCall(function()
+        hrp.Anchored = true
+    end)
+
+    -- Step 3: Teleport to void
+    hrp.CFrame = CONFIG.ResetPosition
+
+    -- Step 4: Wait a tiny bit for server to register
+    task.wait(0.03)
+
+    -- Step 5: Unanchor so physics can kill the character
+    safeCall(function()
+        hrp.Anchored = originalAnchored
+    end)
+
+    -- Step 6: Set health to 0 to force respawn (most reliable method)
+    safeCall(function()
+        hum.Health = 0
+    end)
+
+    -- Step 7: Camera fix - wait for new character
+    local function fixCamera()
+        task.wait(0.15)
+        local newChar = LP.Character
+        if newChar then
+            local newHum = newChar:FindFirstChildOfClass("Humanoid")
+            if newHum then
+                cam.CameraType = Enum.CameraType.Custom
+                cam.CameraSubject = newHum
+            end
+        end
+        State.isResetting = false
+    end
+    task.spawn(fixCamera)
+
+    -- Update UI
+    safeCall(function()
+        if statusLbl then
+            statusLbl.Text = "✓ RESET"
+            statusLbl.TextColor3 = THEME.Success
+            task.delay(1.5, function()
+                if statusLbl then
+                    statusLbl.Text = "READY"
+                    statusLbl.TextColor3 = THEME.SubText
+                end
+            end)
+        end
+    end)
+end
+
+-- ============================================================
+--  CLEANUP OLD GUIs
+-- ============================================================
+for _, name in pairs({"Humble-Duels", "HumbleDuels", "HumbleDuelsV2", "InstantReset"}) do
+    safeCall(function()
+        local old = game:GetService("CoreGui"):FindFirstChild(name)
+        if old then old:Destroy() end
+    end)
+    safeCall(function()
+        local old = LP:WaitForChild("PlayerGui", 1):FindFirstChild(name)
+        if old then old:Destroy() end
+    end)
+end
+
+-- ============================================================
+--  GUI CONSTRUCTION
+-- ============================================================
+local gui = Instance.new("ScreenGui")
+gui.Name = "Humble-Duels"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+safeCall(function()
+    if syn and syn.protect_gui then syn.protect_gui(gui) end
+end)
+safeCall(function() gui.Parent = game:GetService("CoreGui") end)
+if not gui.Parent then
+    safeCall(function() gui.Parent = LP.PlayerGui end)
+end
+
+-- ============================================================
+--  TOGGLE BUTTON (Baby Pink, Almost Transparent)
+-- ============================================================
+local toggleBtn = Instance.new("TextButton", gui)
+toggleBtn.Name = "ToggleBtn"
+toggleBtn.Size = UDim2.new(0, 36, 0, 36)
+toggleBtn.Position = UDim2.new(0.5, -18, 0.5, -120)
+toggleBtn.BackgroundColor3 = THEME.BabyPink
+toggleBtn.BackgroundTransparency = 0.7
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Text = "-"
+toggleBtn.TextColor3 = THEME.Text
+toggleBtn.Font = Enum.Font.GothamBlack
+toggleBtn.TextSize = 20
+toggleBtn.ZIndex = 10
+
+local toggleCorner = Instance.new("UICorner", toggleBtn)
+toggleCorner.CornerRadius = UDim.new(0, 8)
+
+local toggleStroke = Instance.new("UIStroke", toggleBtn)
+toggleStroke.Color = THEME.Primary
+toggleStroke.Thickness = 1
+toggleStroke.Transparency = 0.5
+
+-- ============================================================
+--  PURPLE REVOLVING LIGHT AROUND TOGGLE BUTTON
+-- ============================================================
+local lightContainer = Instance.new("Frame", gui)
+lightContainer.Name = "LightContainer"
+lightContainer.Size = UDim2.new(0, 50, 0, 50)
+lightContainer.Position = UDim2.new(0.5, -25, 0.5, -127)
+lightContainer.BackgroundTransparency = 1
+lightContainer.BorderSizePixel = 0
+lightContainer.ZIndex = 9
+
+-- Create 4 orbiting light dots
+local lightDots = {}
+for i = 1, 4 do
+    local dot = Instance.new("Frame", lightContainer)
+    dot.Name = "LightDot" .. i
+    dot.Size = UDim2.new(0, 4, 0, 4)
+    dot.BackgroundColor3 = THEME.PurpleLight
+    dot.BorderSizePixel = 0
+    dot.ZIndex = 9
+
+    local dotCorner = Instance.new("UICorner", dot)
+    dotCorner.CornerRadius = UDim.new(1, 0)
+
+    local dotGlow = Instance.new("UIStroke", dot)
+    dotGlow.Color = THEME.PurpleLight
+    dotGlow.Thickness = 2
+    dotGlow.Transparency = 0.3
+
+    table.insert(lightDots, dot)
+end
+
+-- Revolving animation
+local function startRevolvingLight()
+    local angle = 0
+    local connection
+    connection = RunService.Heartbeat:Connect(function(dt)
+        if not lightContainer or not lightContainer.Parent then
+            connection:Disconnect()
+            return
+        end
+        angle = angle + dt * 3
+        local radius = 22
+        for i, dot in ipairs(lightDots) do
+            local dotAngle = angle + (i - 1) * (math.pi / 2)
+            dot.Position = UDim2.new(0.5, math.cos(dotAngle) * radius - 2, 0.5, math.sin(dotAngle) * radius - 2)
+        end
+    end)
+end
+
+-- Start revolving light
+startRevolvingLight()
+
+-- ============================================================
+--  COLLAPSED RECTANGLE (HD-Insta reset)
+-- ============================================================
+local collapsedFrame = Instance.new("Frame", gui)
+collapsedFrame.Name = "CollapsedFrame"
+collapsedFrame.Size = UDim2.new(0, 110, 0, 32)
+collapsedFrame.Position = UDim2.new(0.5, -55, 0.5, -120)
+collapsedFrame.BackgroundColor3 = THEME.Background
+collapsedFrame.BackgroundTransparency = 0.85
+collapsedFrame.BorderSizePixel = 0
+collapsedFrame.Visible = false
+collapsedFrame.Active = true
+
+local collapsedCorner = Instance.new("UICorner", collapsedFrame)
+collapsedCorner.CornerRadius = UDim.new(0, 8)
+
+local collapsedStroke = Instance.new("UIStroke", collapsedFrame)
+collapsedStroke.Color = THEME.Primary
+collapsedStroke.Thickness = 0.5
+collapsedStroke.Transparency = 0.7
+
+local collapsedText = Instance.new("TextLabel", collapsedFrame)
+collapsedText.Size = UDim2.new(1, -36, 1, 0)
+collapsedText.Position = UDim2.new(0, 5, 0, 0)
+collapsedText.BackgroundTransparency = 1
+collapsedText.Text = "HD-Insta reset"
+collapsedText.TextColor3 = THEME.Primary
+collapsedText.Font = Enum.Font.GothamBold
+collapsedText.TextSize = 9
+collapsedText.TextXAlignment = Enum.TextXAlignment.Left
+
+-- Mini + button inside collapsed frame
+local miniToggle = Instance.new("TextButton", collapsedFrame)
+miniToggle.Size = UDim2.new(0, 26, 0, 26)
+miniToggle.Position = UDim2.new(1, -30, 0.5, -13)
+miniToggle.BackgroundColor3 = THEME.BabyPink
+miniToggle.BackgroundTransparency = 0.6
+miniToggle.BorderSizePixel = 0
+miniToggle.Text = "+"
+miniToggle.TextColor3 = THEME.Text
+miniToggle.Font = Enum.Font.GothamBlack
+miniToggle.TextSize = 16
+
+local miniToggleCorner = Instance.new("UICorner", miniToggle)
+miniToggleCorner.CornerRadius = UDim.new(0, 6)
+
+-- ============================================================
+--  MAIN GUI FRAME (Small & Transparent)
+-- ============================================================
+local mainFrame = Instance.new("Frame", gui)
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 140, 0, 100)
+mainFrame.Position = UDim2.new(0.5, -70, 0.5, -80)
+mainFrame.BackgroundColor3 = THEME.Background
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.ClipsDescendants = true
+mainFrame.BackgroundTransparency = 0.88
+
+local cornerMain = Instance.new("UICorner", mainFrame)
+cornerMain.CornerRadius = UDim.new(0, 10)
+
+local strokeMain = Instance.new("UIStroke", mainFrame)
+strokeMain.Color = THEME.Primary
+strokeMain.Thickness = 0.5
+strokeMain.Transparency = 0.8
+
+-- Title Bar
+local titleBar = Instance.new("Frame", mainFrame)
+titleBar.Size = UDim2.new(1, 0, 0, 26)
+titleBar.BackgroundColor3 = THEME.Dark
+titleBar.BackgroundTransparency = 0.92
+titleBar.BorderSizePixel = 0
+
+local titleCorner = Instance.new("UICorner", titleBar)
+titleCorner.CornerRadius = UDim.new(0, 10)
+
+local titleLbl = Instance.new("TextLabel", titleBar)
+titleLbl.Size = UDim2.new(1, -30, 0, 12)
+titleLbl.Position = UDim2.new(0, 8, 0, 2)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = "HUMBLE-DUELS"
+titleLbl.TextColor3 = THEME.Primary
+titleLbl.Font = Enum.Font.GothamBlack
+titleLbl.TextSize = 10
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+local subTitle = Instance.new("TextLabel", titleBar)
+subTitle.Size = UDim2.new(1, -30, 0, 10)
+subTitle.Position = UDim2.new(0, 8, 0, 14)
+subTitle.BackgroundTransparency = 1
+subTitle.Text = "INSTANT RESET"
+subTitle.TextColor3 = THEME.Secondary
+subTitle.Font = Enum.Font.GothamBold
+subTitle.TextSize = 6
+subTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local blossomIcon = Instance.new("TextLabel", titleBar)
+blossomIcon.Size = UDim2.new(0, 16, 0, 16)
+blossomIcon.Position = UDim2.new(1, -20, 0, 5)
+blossomIcon.BackgroundTransparency = 1
+blossomIcon.Text = "🌸"
+blossomIcon.Font = Enum.Font.Gotham
+blossomIcon.TextSize = 11
+
+-- Content Area
+local contentFrame = Instance.new("Frame", mainFrame)
+contentFrame.Size = UDim2.new(1, -10, 1, -30)
+contentFrame.Position = UDim2.new(0, 5, 0, 28)
+contentFrame.BackgroundTransparency = 1
+
+-- Status
+statusLbl = Instance.new("TextLabel", contentFrame)
+statusLbl.Name = "StatusLabel"
+statusLbl.Size = UDim2.new(1, 0, 0, 12)
+statusLbl.Position = UDim2.new(0, 0, 0, 0)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "READY"
+statusLbl.TextColor3 = THEME.SubText
+statusLbl.Font = Enum.Font.GothamBold
+statusLbl.TextSize = 7
+
+-- Reset Button with GLOW EFFECT
+local resetBtnFrame = Instance.new("Frame", contentFrame)
+resetBtnFrame.Size = UDim2.new(1, 0, 0, 26)
+resetBtnFrame.Position = UDim2.new(0, 0, 0, 14)
+resetBtnFrame.BackgroundColor3 = THEME.Accent
+resetBtnFrame.BackgroundTransparency = 0.2
+local resetBtnCorner = Instance.new("UICorner", resetBtnFrame)
+resetBtnCorner.CornerRadius = UDim.new(0, 8)
+
+-- GLOW on button only
+local btnGlow = Instance.new("ImageLabel", resetBtnFrame)
+btnGlow.Name = "BtnGlow"
+btnGlow.Size = UDim2.new(1, 20, 1, 20)
+btnGlow.Position = UDim2.new(0, -10, 0, -10)
+btnGlow.BackgroundTransparency = 1
+btnGlow.Image = "rbxassetid://4996891970"
+btnGlow.ImageColor3 = THEME.Glow
+btnGlow.ImageTransparency = 0.85
+btnGlow.ZIndex = 0
+
+local resetBtnGradient = Instance.new("UIGradient", resetBtnFrame)
+resetBtnGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, THEME.Accent),
+    ColorSequenceKeypoint.new(1, THEME.Primary)
+})
+resetBtnGradient.Rotation = 45
+
+local resetBtn = Instance.new("TextButton", resetBtnFrame)
+resetBtn.Size = UDim2.new(1, 0, 1, 0)
+resetBtn.BackgroundTransparency = 1
+resetBtn.Text = "RESET"
+resetBtn.TextColor3 = Color3.new(1, 1, 1)
+resetBtn.Font = Enum.Font.GothamBlack
+resetBtn.TextSize = 9
+
+-- Keybind Display (CLICKABLE to change)
+local keybindFrame = Instance.new("Frame", contentFrame)
+keybindFrame.Size = UDim2.new(1, 0, 0, 16)
+keybindFrame.Position = UDim2.new(0, 0, 0, 42)
+keybindFrame.BackgroundColor3 = THEME.Panel
+keybindFrame.BackgroundTransparency = 0.1
+local keybindCorner = Instance.new("UICorner", keybindFrame)
+keybindCorner.CornerRadius = UDim.new(0, 6)
+
+keybindLbl = Instance.new("TextButton", keybindFrame)
+keybindLbl.Size = UDim2.new(1, 0, 1, 0)
+keybindLbl.BackgroundTransparency = 1
+keybindLbl.Text = "KEY: G (CLICK TO CHANGE)"
+keybindLbl.TextColor3 = THEME.SubText
+keybindLbl.Font = Enum.Font.GothamBold
+keybindLbl.TextSize = 6
+
+-- Keybind setting hint
+local keybindHint = Instance.new("TextLabel", keybindFrame)
+keybindHint.Size = UDim2.new(1, 0, 0, 0)
+keybindHint.Position = UDim2.new(0, 0, 1, 0)
+keybindHint.BackgroundTransparency = 1
+keybindHint.Text = ""
+keybindHint.TextColor3 = THEME.PurpleLight
+keybindHint.Font = Enum.Font.GothamBold
+keybindHint.TextSize = 5
+
+-- Credits
+local creditsLbl = Instance.new("TextLabel", contentFrame)
+creditsLbl.Size = UDim2.new(1, 0, 0, 8)
+creditsLbl.Position = UDim2.new(0, 0, 1, -8)
+creditsLbl.BackgroundTransparency = 1
+creditsLbl.Text = "by sorenvyx"
+creditsLbl.TextColor3 = THEME.Primary
+creditsLbl.Font = Enum.Font.GothamBold
+creditsLbl.TextSize = 5
+creditsLbl.TextXAlignment = Enum.TextXAlignment.Center
+
+-- ============================================================
+--  TOGGLE FUNCTIONALITY
+-- ============================================================
+local function openGUI()
+    State.guiOpen = true
+    toggleBtn.Text = "-"
+    toggleBtn.Visible = true
+    lightContainer.Visible = false
+    collapsedFrame.Visible = false
+    mainFrame.Visible = true
+    TweenService:Create(mainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Size = UDim2.new(0, 140, 0, 100)
+    }):Play()
+end
+
+local function closeGUI()
+    State.guiOpen = false
+    toggleBtn.Visible = false
+    lightContainer.Visible = true
+    TweenService:Create(mainFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+        Size = UDim2.new(0, 0, 0, 0)
+    }):Play()
+    task.delay(0.2, function()
+        mainFrame.Visible = false
+        collapsedFrame.Visible = true
+    end)
+end
+
+toggleBtn.MouseButton1Click:Connect(function()
+    if State.guiOpen then
+        closeGUI()
+    else
+        openGUI()
+    end
+end)
+
+miniToggle.MouseButton1Click:Connect(function()
+    openGUI()
+end)
+
+-- ============================================================
+--  ADJUSTABLE KEYBIND SYSTEM
+-- ============================================================
+local keybindConnection = nil
+
+keybindLbl.MouseButton1Click:Connect(function()
+    if State.isSettingKeybind then return end
+    State.isSettingKeybind = true
+    keybindLbl.Text = "PRESS ANY KEY..."
+    keybindLbl.TextColor3 = THEME.PurpleLight
+    keybindHint.Text = "Press any key to set"
+
+    keybindConnection = UIS.InputBegan:Connect(function(inp, gp)
+        if gp then return end
+        if inp.UserInputType == Enum.UserInputType.Keyboard then
+            CONFIG.CurrentKeybind = inp.KeyCode
+            keybindLbl.Text = "KEY: " .. keyCodeToString(inp.KeyCode) .. " (CLICK TO CHANGE)"
+            keybindLbl.TextColor3 = THEME.SubText
+            keybindHint.Text = ""
+            State.isSettingKeybind = false
+            if keybindConnection then
+                keybindConnection:Disconnect()
+                keybindConnection = nil
+            end
+        end
+    end)
+
+    -- Cancel after 5 seconds if no key pressed
+    task.delay(5, function()
+        if State.isSettingKeybind then
+            State.isSettingKeybind = false
+            keybindLbl.Text = "KEY: " .. keyCodeToString(CONFIG.CurrentKeybind) .. " (CLICK TO CHANGE)"
+            keybindLbl.TextColor3 = THEME.SubText
+            keybindHint.Text = ""
+            if keybindConnection then
+                keybindConnection:Disconnect()
+                keybindConnection = nil
+            end
+        end
+    end)
+end)
+
+-- ============================================================
+--  GLOW PULSE ON BUTTON ONLY
+-- ============================================================
+local function pulseBtnGlow()
+    while true do
+        TweenService:Create(btnGlow, TweenInfo.new(1.5), {ImageTransparency = 0.75}):Play()
+        task.wait(1.5)
+        TweenService:Create(btnGlow, TweenInfo.new(1.5), {ImageTransparency = 0.9}):Play()
+        task.wait(1.5)
+    end
+end
+task.spawn(pulseBtnGlow)
+
+-- ============================================================
+--  DRAGGABLE
+-- ============================================================
+local function makeDraggable(frame, handle)
+    local src = handle or frame
+    local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+
+    src.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = inp.Position
+            startPos = frame.Position
+            inp.Changed:Connect(function()
+                if inp.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+
+    src.InputChanged:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+            dragInput = inp
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(inp)
+        if inp == dragInput and dragging then
+            local dx = inp.Position.X - dragStart.X
+            local dy = inp.Position.Y - dragStart.Y
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + dx, startPos.Y.Scale, startPos.Y.Offset + dy)
+        end
+    end)
+end
+
+makeDraggable(mainFrame, titleBar)
+makeDraggable(collapsedFrame, collapsedFrame)
+
+-- ============================================================
+--  BUTTON INTERACTIONS
+-- ============================================================
+resetBtn.MouseButton1Click:Connect(function()
+    doInstantReset()
+end)
+
+resetBtn.MouseEnter:Connect(function()
+    TweenService:Create(resetBtnFrame, TweenInfo.new(0.2), {BackgroundColor3 = THEME.Primary}):Play()
+    TweenService:Create(btnGlow, TweenInfo.new(0.2), {ImageTransparency = 0.6}):Play()
+end)
+
+resetBtn.MouseLeave:Connect(function()
+    TweenService:Create(resetBtnFrame, TweenInfo.new(0.2), {BackgroundColor3 = THEME.Accent}):Play()
+    TweenService:Create(btnGlow, TweenInfo.new(0.2), {ImageTransparency = 0.85}):Play()
+end)
+
+-- ============================================================
+--  KEYBIND HANDLER (Uses adjustable keybind)
+-- ============================================================
+UIS.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    if State.isSettingKeybind then return end
+    if inp.KeyCode == CONFIG.CurrentKeybind then
+        doInstantReset()
+    end
+end)
+
+-- ============================================================
+--  CHARACTER SETUP
+-- ============================================================
+local function onCharacterAdded(char)
+    task.wait(0.1)
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.Died:Connect(function()
+            State.isResetting = false
+        end)
+    end
+end
+
+LP.CharacterAdded:Connect(onCharacterAdded)
+if LP.Character then
+    task.spawn(function() onCharacterAdded(LP.Character) end)
+end
+
+-- ============================================================
+--  OPEN ANIMATION
+-- ============================================================
+mainFrame.Size = UDim2.new(0, 0, 0, 0)
+mainFrame.Visible = true
+TweenService:Create(mainFrame, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+    Size = UDim2.new(0, 140, 0, 100)
+}):Play()
+
+print("[HUMBLE-DUELS] Instant Reset GUI Loaded!")
+print("[HUMBLE-DUELS] Press " .. keyCodeToString(CONFIG.CurrentKeybind) .. " to reset instantly!")
+print("[HUMBLE-DUELS] Toggle: - to close | + to open")
+print("[HUMBLE-DUELS] Click keybind display to change key!")
+print("[HUMBLE-DUELS] Credits: sorenvyx")
